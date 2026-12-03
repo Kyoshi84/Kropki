@@ -38,6 +38,7 @@
       </div>
 
       <p class="status" id="status"></p>
+      <p class="goal" id="goal" hidden></p>
 
       <div class="buttons">
         <button id="newGame" class="btn primary" data-i18n="newGame"></button>
@@ -62,19 +63,24 @@
     <div class="form">
       <label><span data-i18n="mode"></span>
         <select id="mode">
+          <option value="campaign" data-i18n="modeCampaign"></option>
+          <option value="challenge" data-i18n="modeChallenge"></option>
           <option value="pvp" data-i18n="modePvp"></option>
           <option value="ai1" data-i18n="modeAi1"></option>
           <option value="ai2" data-i18n="modeAi2"></option>
         </select>
       </label>
-      <label><span data-i18n="size"></span>
+      <label id="levelRow"><span data-i18n="level"></span>
+        <select id="level"></select>
+      </label>
+      <label id="sizeRow"><span data-i18n="size"></span>
         <select id="size">
           <option value="16x12" data-i18n-size="sizeS"></option>
           <option value="24x18" data-i18n-size="sizeM"></option>
           <option value="32x24" data-i18n-size="sizeL"></option>
         </select>
       </label>
-      <label><span data-i18n="starter"></span>
+      <label id="starterRow"><span data-i18n="starter"></span>
         <select id="starter">
           <option value="p1"></option>
           <option value="p2"></option>
@@ -118,13 +124,16 @@
     <p id="overText"></p>
     <div class="row">
       <button id="overView" class="btn" type="button" data-i18n="viewBoard"></button>
-      <button id="overAgain" class="btn primary" type="button" data-i18n="again"></button>
+      <button id="overMore" class="btn hint-btn" type="button" data-i18n="moreMoves" hidden></button>
+      <button id="overAgain" class="btn primary" type="button"></button>
+      <button id="overNext" class="btn primary" type="button" hidden></button>
     </div>
   </dialog>
 
   <script src="js/i18n.js"></script>
   <script src="js/platform.js"></script>
   <script src="js/engine.js"></script>
+  <script src="js/levels.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

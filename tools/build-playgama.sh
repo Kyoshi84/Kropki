@@ -4,13 +4,13 @@
 # i js/platform.js na js/platform-playgama.js. Źródła w repo zostają bez zmian.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-1.1.0}"
+VERSION="${1:-1.2.0}"
 BUILD="dist/playgama"
 OUT="dist/notebook-dots-playgama-${VERSION}.zip"
 rm -rf "$BUILD" "$OUT"
 mkdir -p "$BUILD/js"
 cp -r css fonts "$BUILD/"
-cp js/i18n.js js/engine.js js/app.js "$BUILD/js/"
+cp js/i18n.js js/engine.js js/levels.js js/app.js "$BUILD/js/"
 cp js/platform-playgama.js "$BUILD/js/platform.js"
 cp playgama/playgama-bridge-config.json "$BUILD/"
 python3 - "$BUILD/index.html" <<'PY'

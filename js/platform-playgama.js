@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
 
-  const KEYS = ['lang', 'mode', 'size', 'sound', 'seenRules', 'wins', 'losses', 'draws', 'color1', 'color2', 'starter', 'seenTutorial'];
+  const KEYS = ['lang', 'mode', 'size', 'sound', 'seenRules', 'wins', 'losses', 'draws', 'color1', 'color2', 'starter', 'seenTutorial', 'camp', 'level', 'bestChallenge'];
 
   const P = {
     sdk: null,
@@ -21,6 +21,7 @@
     _rewardCb: null,
     _rewardFailCb: null,
     _rewardGranted: false,
+    _startedAt: performance.now(),
 
     async init() {
       const B = root.bridge;
@@ -95,8 +96,10 @@
 
     // ---------- reklamy ----------
     // Pełnoekranowa reklama na naturalnej przerwie. Bridge sam pilnuje odstępów.
+    // Pierwsza minuta sesji bez reklam pełnoekranowych: nowy gracz ma najpierw poczuć grę.
     interstitial(placement) {
       if (!this.sdk || !this.sdk.advertisement.isInterstitialSupported) return;
+      if (performance.now() - this._startedAt < 60000) return;
       try { this.sdk.advertisement.showInterstitial(placement); } catch (e) { /* ignoruj */ }
     },
     // Reklama z nagrodą: onReward tylko w stanie "rewarded", onFail gdy się nie udało.

@@ -97,6 +97,14 @@ input { -webkit-user-select: text; user-select: text; }
   text-align: center; text-shadow: 0 2px 0 rgba(0,0,0,.18); min-height: 1.2em; line-height: 1.2;
 }
 
+.goal {
+  margin: 0; font-family: var(--hand); font-weight: 700; font-size: clamp(15px, 2.9vh, 21px); line-height: 1.15;
+  text-align: center; color: var(--ink); background: #fff3a6; padding: 4px 10px; transform: rotate(-1deg);
+  box-shadow: 0 6px 12px rgba(0,0,0,.18);
+}
+.goal[hidden], .form label[hidden] { display: none; }
+#overMore { background: #d9f5e3; }
+
 .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(5px, 1.2vh, 10px); }
 .buttons #newGame { grid-column: 1 / -1; }
 .buttons .hint-btn { grid-column: 1 / -1; background: #d9f5e3; }
@@ -196,6 +204,7 @@ select {
   .score { font-size: clamp(26px, 5vh, 46px); }
   .turn-flag { font-size: clamp(13px, 1.9vh, 18px); }
   .status { font-size: clamp(18px, 2.8vh, 26px); }
+  .goal { font-size: clamp(14px, 2.1vh, 19px); padding: 2px 8px; }
   .buttons { grid-template-columns: 1fr 1fr 1fr; }
   .buttons #newGame { grid-column: auto; }
   .buttons .hint-btn { grid-column: 1 / -1; }

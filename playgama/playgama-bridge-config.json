@@ -5,16 +5,15 @@
             "preloadOnStart": "game_over",
             "placements": [
                 { "id": "game_over" },
-                { "id": "new_game" },
-                { "id": "menu" },
-                { "id": "tutorial_done" }
+                { "id": "new_game" }
             ]
         },
         "rewarded": {
             "placementFallback": "hint",
             "preloadOnStart": "hint",
             "placements": [
-                { "id": "hint" }
+                { "id": "hint" },
+                { "id": "extra_moves" }
             ]
         }
     }

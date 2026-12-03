@@ -4,6 +4,7 @@
   const E = window.KropkiEngine;
   const I = window.KropkiI18n;
   const PF = window.KropkiPlatform;
+  const LV = window.KropkiLevels;
   const t = I.t;
   const $ = (id) => document.getElementById(id);
   const canvas = $('board');
@@ -46,6 +47,78 @@
   const stats = { wins: 0, losses: 0, draws: 0 };
   let paused = false;      // pauza zgłoszona przez platformę (reklama, zmiana karty)
   let hintCell = -1, hintUntil = 0, hintBusy = false;
+
+  // ---------- kampania i wyzwanie ----------
+  let level = 0;            // indeks bieżącego poziomu kampanii
+  let camp = [];            // gwiazdki zdobyte na kolejnych poziomach (0 = nieukończony)
+  let bestChallenge = 0;    // rekord w trybie Wyzwanie
+  let setupP1 = 0;          // kropki gracza ustawione na starcie poziomu (nie liczą się jako ruchy)
+  let bonusMoves = 0;       // dodatkowe ruchy z reklamy z nagrodą
+  let pendingEnd = false;   // partia się kończy (czekamy na animację), nikt już nie gra
+  let endReason = '';       // 'goal' | 'moves' | 'full'
+  const limited = () => !tut && (mode === 'campaign' || mode === 'challenge');
+  const cfg = () => (mode === 'campaign' ? LV.LEVELS[level] : mode === 'challenge' ? LV.CHALLENGE : null);
+  const moveLimit = () => cfg().limit + bonusMoves;
+  const unlockedLevel = () => { let k = 0; while (k < LV.LEVELS.length - 1 && camp[k] > 0) k++; return k; };
+  function playerMoves() {
+    let n = 0;
+    for (let i = 0; i < state.owner.length; i++) if (state.owner[i] === 1) n++;
+    return n - setupP1;
+  }
+  function aiLevel() {
+    if (mode === 'campaign' || mode === 'challenge') return cfg().ai;
+    return mode === 'ai2' ? 2 : 1;
+  }
+  function goalText(short) {
+    const c = cfg(), m = moveLimit();
+    if (mode === 'challenge') return short ? t('goalChallengeShort') : t('goalChallenge', { m });
+    if (c.goal.type === 'capture') {
+      const k = c.goal.n;
+      return short ? t('goalCaptureShort', { k, dots: I.dots(k) }) : t('goalCapture', { k, dots: I.dots(k), m });
+    }
+    return short ? t('goalWinShort') : t('goalWin', { m });
+  }
+  function refreshHint() {
+    if (!state) return;
+    if (!limited()) { $('hint').textContent = t('hint'); return; }
+    $('hint').textContent = mode === 'campaign'
+      ? `${t('levelTag', { k: level + 1, n: LV.LEVELS.length })}: ${goalText(false)}`
+      : goalText(false);
+  }
+  const starStr = (k) => '★'.repeat(k) + '☆'.repeat(3 - k);
+  function renderLevels() {
+    const sel = $('level'), open = unlockedLevel();
+    sel.innerHTML = LV.LEVELS.map((L, k) => {
+      const label = t('levelN', { k: k + 1 }) + (k > open ? ' 🔒' : camp[k] ? ' ' + starStr(camp[k]) : '');
+      return `<option value="${k}"${k > open ? ' disabled' : ''}>${label}</option>`;
+    }).join('');
+    sel.value = String(level);
+  }
+  function updateMenuRows() {
+    const m = $('mode').value;
+    const lim = m === 'campaign' || m === 'challenge';
+    $('levelRow').hidden = m !== 'campaign';
+    $('sizeRow').hidden = lim;
+    $('starterRow').hidden = lim;
+    renderLevels();
+  }
+  // Komputer „bierny” (pierwsze poziomy): stawia kropki z dala od akcji, żeby gracz mógł się nauczyć otaczać
+  function passiveMove() {
+    const { W, H } = state, free = [], any = [];
+    for (let i = 0; i < W * H; i++) {
+      if (!E.isLegal(state, i)) continue;
+      any.push(i);
+      const x = i % W, y = (i / W) | 0;
+      let near = false;
+      for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const X = x + dx, Y = y + dy;
+        if (X >= 0 && Y >= 0 && X < W && Y < H && state.owner[Y * W + X]) { near = true; break; }
+      }
+      if (!near) free.push(i);
+    }
+    const pool = free.length ? free : any;
+    return pool.length ? pool[(Math.random() * pool.length) | 0] : -1;
+  }
 
   // ---------- kolory graczy ----------
   function rgba(hex, a) {
@@ -163,6 +236,8 @@
     updateSoundBtn();
     renderSwatches();
     updateStarterLabels();
+    updateMenuRows();
+    refreshHint();
     if (tut && !over) showCoach();
     updateUI();
   }
@@ -176,19 +251,31 @@
   // ---------- gra ----------
   function newGame() {
     mode = $('mode').value;
-    let [W, H] = $('size').value.split('x').map(Number);
-    const r = canvas.getBoundingClientRect();
-    if (r.width < r.height * 0.9) [W, H] = [H, W]; // ekran pionowy – obróć kartkę
-    state = E.createState(W, H);
-    const st = $('starter').value;
-    state.turn = st === 'random' ? (Math.random() < 0.5 ? 1 : 2) : (st === 'p2' ? 2 : 1);
     endTutorialUI();
+    const lim = limited();
+    const c = lim ? cfg() : null;
+    let [W, H] = lim ? [c.W, c.H] : $('size').value.split('x').map(Number);
+    const r = canvas.getBoundingClientRect();
+    const rotated = r.width < r.height * 0.9;
+    if (rotated) [W, H] = [H, W]; // ekran pionowy – obróć kartkę
+    state = E.createState(W, H);
+    setupP1 = 0; bonusMoves = 0; pendingEnd = false; endReason = '';
+    if (c && c.setup) {
+      for (const [x, y, p] of c.setup) {
+        const [X, Y] = rotated ? [y, x] : [x, y];
+        state.owner[Y * W + X] = p;
+        if (p === 1) setupP1++;
+      }
+    }
+    const st = $('starter').value;
+    state.turn = lim ? 1 : st === 'random' ? (Math.random() < 0.5 ? 1 : 2) : (st === 'p2' ? 2 : 1);
     aiToken++;
     history = [];
     over = false; busy = false; hover = -1;
     dotAnims.clear(); floaters = [];
     [1, 2].forEach((p) => { if (!customName[p]) $('name' + p).value = defaultName(p); });
     hintCell = -1;
+    refreshHint();
     $('hint').classList.remove('hidden');
     layout();
     updateUI();
@@ -205,6 +292,7 @@
     state.owner[tutIndex(TUT.cpuDot)] = AI; // kropka komputera, którą gracz otoczy
     state.turn = 1;
     tut = { step: 0 };
+    pendingEnd = false; bonusMoves = 0; setupP1 = 0;
     aiToken++;
     history = [];
     over = false; busy = false; hover = -1; hintCell = -1;
@@ -274,8 +362,7 @@
     PF.save({ seenTutorial: '1' });
     sfx.win();
     updateUI();
-    openDialog('tutDone');
-    PF.interstitial('tutorial_done'); // koniec samouczka — naturalna przerwa
+    openDialog('tutDone'); // bez reklamy: gracz dopiero zaczyna, od razu przechodzi do poziomu 1
   }
 
   // Nowa partia na żądanie gracza = naturalna przerwa: najpierw reklama (Bridge decyduje, czy ją pokazać)
@@ -285,11 +372,11 @@
   }
 
   function tryPlay(i) {
-    if (busy || over || paused || !state || !E.isLegal(state, i)) return;
+    if (busy || over || paused || pendingEnd || !state || !E.isLegal(state, i)) return;
     if (tut) { tutorialPlay(i); return; }
     if (isAiGame() && state.turn === AI) return;
     doMove(i);
-    if (!over && isAiGame() && state.turn === AI) scheduleAi();
+    if (!over && !pendingEnd && isAiGame() && state.turn === AI) scheduleAi();
   }
 
   function scheduleAi() {
@@ -297,10 +384,11 @@
     const tok = ++aiToken;
     const aiTurn = () => {
       if (tok !== aiToken) return; // w międzyczasie zaczęła się nowa partia
-      if (!state || over || tut) { busy = false; updateUI(); return; }
+      if (!state || over || tut || pendingEnd) { busy = false; updateUI(); return; }
       if (paused) { setTimeout(aiTurn, 250); return; }
       if (!isAiGame() || state.turn !== AI) { busy = false; updateUI(); return; }
-      const c = E.aiMove(state, AI, mode === 'ai2' ? 2 : 1);
+      const lvl = aiLevel();
+      const c = lvl === 'passive' ? passiveMove() : E.aiMove(state, AI, lvl);
       if (c >= 0) doMove(c);
       busy = false; updateUI();
     };
@@ -332,11 +420,30 @@
       bump(3 - P);
     }
     updateUI();
-    if (!E.hasLegalMove(state)) setTimeout(finish, 900);
+    checkEnd();
+  }
+
+  // Koniec partii: brak miejsc, osiągnięty cel poziomu albo wyczerpany limit ruchów
+  function checkEnd() {
+    if (tut || pendingEnd || over) return;
+    let reason = '';
+    if (!E.hasLegalMove(state)) reason = 'full';
+    else if (limited()) {
+      const c = cfg(), used = playerMoves();
+      const captureGoal = mode === 'campaign' && c.goal.type === 'capture';
+      if (captureGoal && E.score(state, 1) >= c.goal.n) reason = 'goal';
+      // cel „otocz”: koniec zaraz po ostatnim ruchu gracza; wygrana/wyzwanie: po odpowiedzi komputera
+      else if (used >= moveLimit() && (captureGoal || state.turn === 1)) reason = 'moves';
+    }
+    if (!reason) return;
+    pendingEnd = true; endReason = reason;
+    updateUI();
+    const tok = aiToken;
+    setTimeout(() => { if (tok === aiToken && pendingEnd) finish(); }, 900);
   }
 
   function undo() {
-    if (busy || tut || history.length === 0) return;
+    if (busy || tut || pendingEnd || mode === 'challenge' || history.length === 0) return;
     state = history.pop();
     hintCell = -1;
     while (isAiGame() && state.turn === AI && history.length) state = history.pop();
@@ -348,8 +455,12 @@
   function finish() {
     if (over || !state) return;
     over = true;
+    pendingEnd = false;
     PF.gameplayStop();
     const s1 = E.score(state, 1), s2 = E.score(state, 2);
+    if (limited() && mode === 'campaign') { finishLevel(s1, s2); return; }
+    if (limited() && mode === 'challenge') { finishChallenge(s1, s2); return; }
+    setOverButtons({ again: t('again'), againPrimary: true });
     let title, result = 'draw';
     if (s1 === s2) title = t('draw');
     else {
@@ -374,6 +485,94 @@
     updateUI();
     openDialog('over');
     PF.interstitial('game_over'); // koniec partii — naturalna przerwa
+  }
+
+  function setOverButtons({ again, againPrimary, next, more }) {
+    $('overAgain').textContent = again;
+    $('overAgain').classList.toggle('primary', !!againPrimary);
+    $('overNext').hidden = !next;
+    if (next) $('overNext').textContent = next;
+    $('overMore').hidden = !more;
+  }
+
+  function finishLevel(s1, s2) {
+    const L = cfg();
+    const used = playerMoves();
+    const ok = L.goal.type === 'capture' ? s1 >= L.goal.n : s1 > s2;
+    const st = ok ? LV.stars(L, s1, s2, used) : 0;
+    const last = level === LV.LEVELS.length - 1;
+    let title;
+    if (ok) {
+      if ((camp[level] || 0) < st) { camp[level] = st; PF.save({ camp: camp.join(',') }); }
+      title = `${t('lvlDone', { k: level + 1 })} ${starStr(st)}`;
+      sfx.win();
+      PF.levelCompleted();
+      if (last) PF.happytime(); // osiągnięcie: cała kampania
+    } else {
+      title = t('lvlFail');
+      PF.levelFailed();
+    }
+    let text = t('score', { a: s1, b: s2 });
+    if (!ok) text += ` · ${t('goalLabel')}: ${goalText(true)}`;
+    else if (last) text += ` · ${t('campDone')}`;
+    setOverButtons({
+      again: ok ? t('again') : t('retry'),
+      againPrimary: !ok,
+      next: ok ? (last ? t('playChallenge') : t('next')) : null,
+      more: !ok && endReason === 'moves' && PF.rewardedSupported,
+    });
+    $('overTitle').textContent = title;
+    $('overText').textContent = text;
+    renderLevels();
+    updateUI();
+    openDialog('over');
+    if (ok) PF.interstitial('game_over'); // po porażce zamiast reklamy pełnoekranowej proponujemy +5 ruchów
+  }
+
+  function finishChallenge(s1, s2) {
+    const record = s1 > bestChallenge;
+    if (record) { bestChallenge = s1; PF.save({ bestChallenge: s1 }); sfx.win(); }
+    PF.levelCompleted();
+    $('overTitle').textContent = t('chTitle', { k: s1 }) + (record ? ' — ' + t('chNewBest') : '');
+    $('overText').textContent = t('chText', { a: s1, b: s2, best: bestChallenge });
+    setOverButtons({ again: t('again'), againPrimary: true });
+    updateUI();
+    openDialog('over');
+    PF.interstitial('game_over');
+  }
+
+  // +5 ruchów za reklamę z nagrodą (kampania, po wyczerpaniu limitu)
+  function askMoreMoves() {
+    if (!over || mode !== 'campaign') return;
+    $('overMore').disabled = true;
+    PF.rewarded('extra_moves', () => {
+      $('overMore').disabled = false;
+      bonusMoves += 5;
+      over = false;
+      closeDialog('over');
+      PF.gameplayStart();
+      toast(t('moreMovesToast'), 1);
+      updateUI();
+      if (isAiGame() && state.turn === AI) scheduleAi();
+    }, () => {
+      $('overMore').disabled = false;
+      toast(t('adUnavailable'), 1);
+    });
+  }
+
+  function goNext() {
+    closeDialog('over');
+    if (mode === 'campaign' && level < LV.LEVELS.length - 1) {
+      level++;
+      PF.save({ level });
+    } else {
+      $('mode').value = 'challenge';
+      PF.save({ mode: 'challenge' });
+      mode = 'challenge';
+      applyLanguage();
+    }
+    renderLevels();
+    newGame();
   }
 
   // ---------- podpowiedź za reklamę z nagrodą ----------
@@ -437,10 +636,19 @@
     $('card1').classList.toggle('active', !over && state.turn === 1);
     $('card2').classList.toggle('active', !over && state.turn === 2);
     const onlyAiOpening = isAiGame() && history.length === 1 && history[0].turn === AI;
-    $('undo').disabled = history.length === 0 || busy || !!tut || onlyAiOpening;
+    $('undo').disabled = history.length === 0 || busy || !!tut || onlyAiOpening || pendingEnd || (mode === 'challenge' && !tut);
     $('hintBtn').hidden = !PF.rewardedSupported;
-    $('hintBtn').disabled = over || busy || hintBusy || !!tut || (isAiGame() && state.turn === AI);
+    $('hintBtn').disabled = over || busy || hintBusy || pendingEnd || !!tut || (isAiGame() && state.turn === AI);
     $('endGame').disabled = over;
+    const g = $('goal');
+    g.hidden = !limited();
+    if (limited()) {
+      const used = Math.min(playerMoves(), moveLimit());
+      const parts = mode === 'campaign'
+        ? [t('levelTag', { k: level + 1, n: LV.LEVELS.length }), goalText(true), t('movesLeft', { a: used, b: moveLimit() })]
+        : [goalText(true), t('movesLeft', { a: used, b: moveLimit() }), t('best', { k: bestChallenge })];
+      g.textContent = parts.join(' · ');
+    }
     let st;
     if (tut && !over) st = t('tutorial');
     else if (over) st = t('gameOver');
@@ -678,7 +886,7 @@
   $('newGame').addEventListener('click', newGameWithBreak);
   $('hintBtn').addEventListener('click', askHint);
   $('undo').addEventListener('click', undo);
-  $('menuBtn').addEventListener('click', () => { openDialog('menu'); PF.interstitial('menu'); });
+  $('menuBtn').addEventListener('click', () => openDialog('menu')); // bez reklamy przy otwieraniu menu
   $('menuClose').addEventListener('click', () => closeDialog('menu'));
   $('rulesBtn').addEventListener('click', () => { closeDialog('menu'); openDialog('rules'); });
   $('rulesClose').addEventListener('click', () => closeDialog('rules'));
@@ -689,12 +897,23 @@
   });
   $('tutorialBtn').addEventListener('click', startTutorial);
   $('rulesTutorial').addEventListener('click', startTutorial);
+  // po samouczku od razu pierwszy nieukończony poziom kampanii
   $('tutPlay').addEventListener('click', () => {
-    if ($('mode').value === 'pvp') $('mode').value = 'ai1';
-    mode = $('mode').value;
+    $('mode').value = 'campaign';
+    mode = 'campaign';
+    level = unlockedLevel();
+    PF.save({ mode: 'campaign', level });
     closeDialog('tutDone');
+    applyLanguage();
     newGame();
   });
+  $('level').addEventListener('change', () => {
+    level = Math.min(+$('level').value || 0, unlockedLevel());
+    PF.save({ level });
+    newGame();
+  });
+  $('overNext').addEventListener('click', goNext);
+  $('overMore').addEventListener('click', askMoreMoves);
   $('starter').addEventListener('change', () => { PF.save({ starter: $('starter').value }); if (!tut) newGame(); });
   $('overView').addEventListener('click', () => closeDialog('over'));
   $('overAgain').addEventListener('click', () => { closeDialog('over'); newGame(); });
@@ -739,7 +958,11 @@
     I.setLanguage(I.pickLanguage(store.get('lang'), PF.locale));
     $('lang').innerHTML = I.SUPPORTED.map((c) => `<option value="${c}">${I.NATIVE[c]}</option>`).join('');
     $('lang').value = I.lang;
-    const m = store.get('mode'); if (m && $('mode').querySelector(`option[value="${m}"]`)) $('mode').value = m; else $('mode').value = 'ai2';
+    camp = String(saved.camp || '').split(',').map((v) => Math.max(0, Math.min(3, +v || 0)));
+    bestChallenge = +saved.bestChallenge || 0;
+    level = Math.min(Math.max(0, +saved.level || 0), unlockedLevel());
+    // domyślnie kampania: krótkie poziomy z jasnym celem
+    const m = store.get('mode'); if (m && $('mode').querySelector(`option[value="${m}"]`)) $('mode').value = m; else $('mode').value = 'campaign';
     const s = store.get('size'); if (s && $('size').querySelector(`option[value="${s}"]`)) $('size').value = s; else $('size').value = '16x12'; // mała kartka: partia ok. 5 minut
     soundOn = store.get('sound') !== '0';
     const c1 = store.get('color1'), c2 = store.get('color2');

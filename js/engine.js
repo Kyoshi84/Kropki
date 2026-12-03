@@ -217,7 +217,8 @@
       return -1;
     }
     const scored = cands.map((c) => {
-      let sc = Math.random() * 2.5;
+      // poziomy kampanii: 0 – duży szum (często przeocza zagrożenia), 0.5 – średni szum
+      let sc = Math.random() * (level === 0 ? 140 : level === 0.5 ? 70 : 2.5);
       const a = cloneState(s);
       const r = applyMove(a, c, P, false);
       sc += r.gained * 100 - r.lost * 120;

@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
 
-  const KEYS = ['lang', 'mode', 'size', 'sound', 'seenRules', 'wins', 'losses', 'draws', 'color1', 'color2', 'starter', 'seenTutorial', 'camp', 'level', 'bestChallenge'];
+  const KEYS = ['lang', 'mode', 'size', 'sound', 'seenRules', 'wins', 'losses', 'draws', 'color1', 'color2', 'starter', 'seenTutorial', 'camp', 'level', 'bestChallenge', 'bestEasy', 'bestHard', 'seenModes'];
 
   const P = {
     sdk: null,
@@ -16,6 +16,7 @@
     paused: false,         // gra wstrzymana przez platformę (reklama, zmiana karty)
     playing: false,
     rewardedSupported: false,
+    leaderboardType: 'not_available', // 'in_game' – własne okno rankingu; 'native' – platforma pokazuje ranking sama
     onSettings: null,      // (wywoływane przy zmianie wyciszenia)
     onPause: null,         // (isPaused) => void
     _rewardCb: null,
@@ -33,6 +34,7 @@
         this.locale = B.platform.language || null;
         this.muted = B.platform.isAudioEnabled === false;
         this.rewardedSupported = !!B.advertisement.isRewardedSupported;
+        this.leaderboardType = (B.leaderboards && B.leaderboards.type) || 'not_available';
         B.platform.on(B.EVENT_NAME.AUDIO_STATE_CHANGED, (enabled) => {
           this.muted = !enabled;
           if (this.onSettings) this.onSettings();
@@ -92,6 +94,26 @@
     _msg(m) {
       if (!this.sdk) return;
       try { this.sdk.platform.sendMessage(m); } catch (e) { /* ignoruj */ }
+    },
+
+    // ---------- rankingi (Bridge SaaS) ----------
+    get leaderboardsOn() { return this.leaderboardType === 'in_game' || this.leaderboardType === 'native'; },
+    get rankingUI() { return this.leaderboardType === 'in_game'; },
+    get playerId() { return this.sdk && this.sdk.player ? this.sdk.player.id : null; },
+    get authorized() { return !!(this.sdk && this.sdk.player && this.sdk.player.isAuthorized); },
+    get canAuthorize() { return !!(this.sdk && this.sdk.player && this.sdk.player.isAuthorizationSupported && !this.sdk.player.isAuthorized); },
+    authorize() {
+      if (!this.sdk) return Promise.reject(new Error('no sdk'));
+      return this.sdk.player.authorize();
+    },
+    submitScore(id, score) {
+      if (!this.leaderboardsOn || !(score > 0)) return Promise.resolve(false);
+      try { return this.sdk.leaderboards.setScore(id, score).then(() => true, () => false); } catch (e) { return Promise.resolve(false); }
+    },
+    getEntries(id, period) {
+      if (!this.rankingUI) return Promise.reject(new Error('not available'));
+      const opts = period && period !== 'permanent' ? { period } : undefined;
+      return this.sdk.leaderboards.getEntries(id, opts);
     },
 
     // ---------- reklamy ----------

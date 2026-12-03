@@ -56,6 +56,13 @@
   let bonusMoves = 0;       // dodatkowe ruchy z reklamy z nagrodą
   let pendingEnd = false;   // partia się kończy (czekamy na animację), nikt już nie gra
   let endReason = '';       // 'goal' | 'moves' | 'full'
+  // ---------- rankingi (tryby z komputerem) ----------
+  const RANKED = { ai1: 'vs_easy', ai2: 'vs_hard' };
+  const best = { vs_easy: 0, vs_hard: 0 };   // rekordy gracza (zapis lokalny + w chmurze)
+  let undoUsed = false;                      // cofnięcie ruchu wyklucza partię z rankingu
+  let rankBoard = 'vs_easy', rankPeriod = 'weekly', rankToken = 0;
+  const MODES = ['campaign', 'challenge', 'ai1', 'ai2', 'pvp'];
+
   const limited = () => !tut && (mode === 'campaign' || mode === 'challenge');
   const cfg = () => (mode === 'campaign' ? LV.LEVELS[level] : mode === 'challenge' ? LV.CHALLENGE : null);
   const moveLimit = () => cfg().limit + bonusMoves;
@@ -89,7 +96,7 @@
   function renderLevels() {
     const sel = $('level'), open = unlockedLevel();
     sel.innerHTML = LV.LEVELS.map((L, k) => {
-      const label = t('levelN', { k: k + 1 }) + (k > open ? ' 🔒' : camp[k] ? ' ' + starStr(camp[k]) : '');
+      const label = t('levelN', { k: k + 1 }) + (k > open ? ` (${t('locked')})` : camp[k] ? ' ' + starStr(camp[k]) : '');
       return `<option value="${k}"${k > open ? ' disabled' : ''}>${label}</option>`;
     }).join('');
     sel.value = String(level);
@@ -259,7 +266,7 @@
     const rotated = r.width < r.height * 0.9;
     if (rotated) [W, H] = [H, W]; // ekran pionowy – obróć kartkę
     state = E.createState(W, H);
-    setupP1 = 0; bonusMoves = 0; pendingEnd = false; endReason = '';
+    setupP1 = 0; bonusMoves = 0; pendingEnd = false; endReason = ''; undoUsed = false;
     if (c && c.setup) {
       for (const [x, y, p] of c.setup) {
         const [X, Y] = rotated ? [y, x] : [x, y];
@@ -444,6 +451,7 @@
 
   function undo() {
     if (busy || tut || pendingEnd || mode === 'challenge' || history.length === 0) return;
+    if (RANKED[mode]) undoUsed = true;
     state = history.pop();
     hintCell = -1;
     while (isAiGame() && state.turn === AI && history.length) state = history.pop();
@@ -480,6 +488,7 @@
       PF.save({ wins: stats.wins, losses: stats.losses, draws: stats.draws });
       text += ' · ' + t('record', { w: stats.wins, l: stats.losses });
     }
+    if (RANKED[mode]) submitRanked(RANKED[mode], s1);
     $('overTitle').textContent = title;
     $('overText').textContent = text;
     updateUI();
@@ -487,7 +496,113 @@
     PF.interstitial('game_over'); // koniec partii — naturalna przerwa
   }
 
+  // Wynik partii z komputerem do rankingu: liczba otoczonych kropek (ranking trzyma najlepszy wynik gracza)
+  function submitRanked(board, score) {
+    const info = $('overRank');
+    $('overRankBtn').hidden = !PF.rankingUI;
+    if (!PF.leaderboardsOn) return;
+    if (undoUsed) { info.textContent = t('rankUnranked'); info.hidden = false; return; }
+    if (!(score > 0)) return;
+    const isBest = score > best[board];
+    if (isBest) {
+      best[board] = score;
+      PF.save(board === 'vs_hard' ? { bestHard: score } : { bestEasy: score });
+    }
+    PF.submitScore(board, score).then((ok) => {
+      if (!over) return;
+      if (ok) info.textContent = isBest ? t('rankNewBest', { k: score }) : t('rankSent', { k: score });
+      else if (PF.canAuthorize) info.textContent = t('rankLoginHint');
+      else return;
+      info.hidden = false;
+    });
+  }
+  // po zalogowaniu wyślij rekordy zdobyte jako gość
+  function submitStoredBests() {
+    return Promise.all(Object.keys(best).map((b) => PF.submitScore(b, best[b])));
+  }
+
+  // ---------- okno rankingu ----------
+  function openRanking(board) {
+    rankBoard = board || RANKED[mode] || rankBoard;
+    closeDialog('over');
+    openDialog('ranking');
+    loadRanking();
+  }
+  function loadRanking() {
+    document.querySelectorAll('#rankTabs .tab').forEach((b) => b.classList.toggle('on', b.dataset.board === rankBoard));
+    document.querySelectorAll('#rankPeriods .tab').forEach((b) => b.classList.toggle('on', b.dataset.period === rankPeriod));
+    $('rankLogin').hidden = !PF.canAuthorize;
+    $('rankMe').textContent = best[rankBoard] > 0 ? t('rankMine', { k: best[rankBoard] }) : '';
+    const list = $('rankList');
+    const row = (cls, ...cells) => {
+      const li = document.createElement('li');
+      if (cls) li.className = cls;
+      cells.forEach(([c, txt]) => { const sp = document.createElement('span'); sp.className = c; sp.textContent = txt; li.appendChild(sp); });
+      list.appendChild(li);
+    };
+    list.innerHTML = '';
+    row('msg', ['', t('rankLoading')]);
+    const tok = ++rankToken;
+    PF.getEntries(rankBoard, rankPeriod).then((entries) => {
+      if (tok !== rankToken) return;
+      list.innerHTML = '';
+      entries = Array.isArray(entries) ? entries : [];
+      if (!entries.length) { row('msg', ['', t('rankEmpty')]); return; }
+      const me = PF.playerId != null ? String(PF.playerId) : null;
+      const show = (e, k) => {
+        const mine = me !== null && String(e.id) === me;
+        const name = (e.name && String(e.name).trim()) || t('playerAnon');
+        row(mine ? 'me' : '', ['pos', `${e.rank || k + 1}.`], ['who', mine ? `${name} ${t('youTag')}` : name], ['pts', String(e.score)]);
+      };
+      entries.slice(0, 10).forEach(show);
+      const mine = me !== null ? entries.findIndex((e) => String(e.id) === me) : -1;
+      if (mine >= 10) { row('msg', ['', '…']); show(entries[mine], mine); }
+    }).catch(() => {
+      if (tok !== rankToken) return;
+      list.innerHTML = '';
+      row('msg', ['', t('rankError')]);
+    });
+  }
+
+  // ---------- wybór trybu ----------
+  function renderModeCards() {
+    const box = $('modeCards');
+    box.innerHTML = '';
+    MODES.forEach((m) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mode-card' + (m === mode ? ' current' : '');
+      const h = document.createElement('b'); h.textContent = t('mc_' + m);
+      const d = document.createElement('span'); d.textContent = t('md_' + m);
+      b.append(h, d);
+      if (RANKED[m] && PF.leaderboardsOn) {
+        const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = t('tagRanked');
+        b.append(document.createElement('br'), tag);
+      }
+      b.addEventListener('click', () => setMode(m));
+      box.appendChild(b);
+    });
+  }
+  function openModes() {
+    if (saved.seenModes !== '1') { saved.seenModes = '1'; PF.save({ seenModes: '1' }); }
+    renderModeCards();
+    closeDialog('over');
+    openDialog('modes');
+    updateUI();
+  }
+  function setMode(m) {
+    $('mode').value = m;
+    mode = m;
+    PF.save({ mode: m });
+    if (m === 'campaign') level = Math.min(level, unlockedLevel());
+    document.querySelectorAll('dialog').forEach((d) => { if (d.open) d.close(); });
+    applyLanguage();
+    newGame();
+  }
+
   function setOverButtons({ again, againPrimary, next, more }) {
+    $('overRank').hidden = true;
+    $('overRankBtn').hidden = true;
     $('overAgain').textContent = again;
     $('overAgain').classList.toggle('primary', !!againPrimary);
     $('overNext').hidden = !next;
@@ -640,6 +755,9 @@
     $('hintBtn').hidden = !PF.rewardedSupported;
     $('hintBtn').disabled = over || busy || hintBusy || pendingEnd || !!tut || (isAiGame() && state.turn === AI);
     $('endGame').disabled = over;
+    $('modeLabel').textContent = t('modeBtn', { m: t('mc_' + mode) });
+    $('modeBtn').classList.toggle('pulse', saved.seenModes !== '1');
+    $('rankBtn').hidden = !PF.rankingUI;
     const g = $('goal');
     g.hidden = !limited();
     if (limited()) {
@@ -913,6 +1031,18 @@
     newGame();
   });
   $('overNext').addEventListener('click', goNext);
+  $('modeBtn').addEventListener('click', openModes);
+  $('modesClose').addEventListener('click', () => closeDialog('modes'));
+  $('overModes').addEventListener('click', openModes);
+  $('rankBtn').addEventListener('click', () => openRanking());
+  $('overRankBtn').addEventListener('click', () => openRanking());
+  $('rankClose').addEventListener('click', () => closeDialog('ranking'));
+  $('rankPlay').addEventListener('click', () => setMode(rankBoard === 'vs_hard' ? 'ai2' : 'ai1'));
+  document.querySelectorAll('#rankTabs .tab').forEach((b) => b.addEventListener('click', () => { rankBoard = b.dataset.board; loadRanking(); }));
+  document.querySelectorAll('#rankPeriods .tab').forEach((b) => b.addEventListener('click', () => { rankPeriod = b.dataset.period; loadRanking(); }));
+  $('rankLogin').addEventListener('click', () => {
+    PF.authorize().then(() => submitStoredBests()).then(() => loadRanking(), () => loadRanking());
+  });
   $('overMore').addEventListener('click', askMoreMoves);
   $('starter').addEventListener('change', () => { PF.save({ starter: $('starter').value }); if (!tut) newGame(); });
   $('overView').addEventListener('click', () => closeDialog('over'));
@@ -960,6 +1090,7 @@
     $('lang').value = I.lang;
     camp = String(saved.camp || '').split(',').map((v) => Math.max(0, Math.min(3, +v || 0)));
     bestChallenge = +saved.bestChallenge || 0;
+    best.vs_easy = +saved.bestEasy || 0; best.vs_hard = +saved.bestHard || 0;
     level = Math.min(Math.max(0, +saved.level || 0), unlockedLevel());
     // domyślnie kampania: krótkie poziomy z jasnym celem
     const m = store.get('mode'); if (m && $('mode').querySelector(`option[value="${m}"]`)) $('mode').value = m; else $('mode').value = 'campaign';

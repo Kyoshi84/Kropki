@@ -41,7 +41,9 @@
       <p class="goal" id="goal" hidden></p>
 
       <div class="buttons">
+        <button id="modeBtn" class="btn mode-btn" type="button"><span class="mode-label" id="modeLabel"></span><span class="mode-new" id="modeNew" data-i18n="modeNew"></span></button>
         <button id="newGame" class="btn primary" data-i18n="newGame"></button>
+        <button id="rankBtn" class="btn rank-btn" type="button" data-i18n="ranking" hidden></button>
         <button id="undo" class="btn"><span aria-hidden="true">↶</span> <span data-i18n="undo"></span></button>
         <button id="menuBtn" class="btn"><span aria-hidden="true">☰</span> <span data-i18n="menu"></span></button>
         <button id="hintBtn" class="btn hint-btn" hidden><span data-i18n="hintBtn"></span></button>
@@ -119,10 +121,40 @@
     <div class="row"><button id="tutPlay" class="btn primary" type="button" data-i18n="tutPlay"></button></div>
   </dialog>
 
+  <dialog id="modes" class="sheet">
+    <h2 data-i18n="chooseMode"></h2>
+    <div class="mode-cards" id="modeCards"></div>
+    <div class="row"><button id="modesClose" class="btn ghost" type="button" data-i18n="done"></button></div>
+  </dialog>
+
+  <dialog id="ranking" class="sheet">
+    <h2 data-i18n="ranking"></h2>
+    <p class="rank-sub" data-i18n="rankSub"></p>
+    <div class="tabs" id="rankTabs">
+      <button class="tab" type="button" data-board="vs_easy" data-i18n="rankEasy"></button>
+      <button class="tab" type="button" data-board="vs_hard" data-i18n="rankHard"></button>
+    </div>
+    <div class="tabs small" id="rankPeriods">
+      <button class="tab" type="button" data-period="daily" data-i18n="periodDay"></button>
+      <button class="tab" type="button" data-period="weekly" data-i18n="periodWeek"></button>
+      <button class="tab" type="button" data-period="permanent" data-i18n="periodAll"></button>
+    </div>
+    <ol class="rank-list" id="rankList"></ol>
+    <p class="rank-me" id="rankMe"></p>
+    <div class="row">
+      <button id="rankLogin" class="btn" type="button" data-i18n="rankLogin" hidden></button>
+      <button id="rankPlay" class="btn" type="button" data-i18n="rankPlay"></button>
+      <button id="rankClose" class="btn primary" type="button" data-i18n="done"></button>
+    </div>
+  </dialog>
+
   <dialog id="over" class="sheet">
     <h2 id="overTitle"></h2>
     <p id="overText"></p>
+    <p id="overRank" class="over-rank" hidden></p>
     <div class="row">
+      <button id="overModes" class="btn ghost" type="button" data-i18n="changeMode"></button>
+      <button id="overRankBtn" class="btn rank-btn" type="button" data-i18n="ranking" hidden></button>
       <button id="overView" class="btn" type="button" data-i18n="viewBoard"></button>
       <button id="overMore" class="btn hint-btn" type="button" data-i18n="moreMoves" hidden></button>
       <button id="overAgain" class="btn primary" type="button"></button>

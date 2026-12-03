@@ -4,17 +4,43 @@
             "placementFallback": "game_over",
             "preloadOnStart": "game_over",
             "placements": [
-                { "id": "game_over" },
-                { "id": "new_game" }
+                {
+                    "id": "game_over"
+                },
+                {
+                    "id": "new_game"
+                }
             ]
         },
         "rewarded": {
             "placementFallback": "hint",
             "preloadOnStart": "hint",
             "placements": [
-                { "id": "hint" },
-                { "id": "extra_moves" }
+                {
+                    "id": "hint"
+                },
+                {
+                    "id": "extra_moves"
+                }
             ]
         }
-    }
+    },
+    "saas": {
+        "publicToken": "cmwjqbqjs03uvk10hlqizaj04",
+        "leaderboards": {
+            "platforms": [
+                "playgama",
+                "qa_tool"
+            ]
+        }
+    },
+    "leaderboards": [
+        {
+            "id": "vs_easy",
+            "isMain": true
+        },
+        {
+            "id": "vs_hard"
+        }
+    ]
 }

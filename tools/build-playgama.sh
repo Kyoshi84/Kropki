@@ -4,7 +4,7 @@
 # i js/platform.js na js/platform-playgama.js. Źródła w repo zostają bez zmian.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.3.0}"
 BUILD="dist/playgama"
 OUT="dist/notebook-dots-playgama-${VERSION}.zip"
 rm -rf "$BUILD" "$OUT"

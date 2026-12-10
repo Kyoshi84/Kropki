@@ -41,6 +41,9 @@
         },
         {
             "id": "vs_hard"
+        },
+        {
+            "id": "vs_impossible"
         }
     ]
 }

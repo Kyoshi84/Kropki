@@ -24,8 +24,8 @@ Zbuduj przeglądarkową grę **„Kropki”** — cyfrową wersję klasycznej gr
 - Obrys rysuj z odcinków między sąsiednimi kropkami muru, które oddzielają obszar od zewnątrz (bez przekątnych wewnątrz kwadratów).
 
 ## Tryby i funkcje
-- 2 graczy na jednym ekranie oraz gra z komputerem (poziom łatwy i trudny).
-- Komputer: ocenia ruchy w pobliżu istniejących kropek — premiuje otoczenia, blokowanie otoczeń gracza, unika ruchów samobójczych; na poziomie trudnym patrzy dwa ruchy do przodu.
+- 2 graczy na jednym ekranie oraz gra z komputerem (poziom łatwy, trudny i niemożliwy).
+- Komputer: ocenia ruchy w pobliżu istniejących kropek — premiuje otoczenia, blokowanie otoczeń gracza, unika ruchów samobójczych; na poziomie trudnym patrzy dwa ruchy do przodu; na poziomie niemożliwym liczy minimalną liczbę ruchów potrzebną do otoczenia każdej grupy kropek (max-flow), domyka wyloty obszarów, przerywa linie gracza i sprawdza najgroźniejsze odpowiedzi.
 - Rozmiary kartki: 16×12, 24×18, 32×24. Na ekranie pionowym plansza obraca się.
 - Przyciski: Nowa gra, Cofnij, Koniec gry, Zasady, wyciszenie dźwięku. Edytowalne imiona graczy.
 - Licznik złapanych kropek dla każdego gracza i wyróżnienie, czyj jest ruch.

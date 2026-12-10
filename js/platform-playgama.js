@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
 
-  const KEYS = ['lang', 'mode', 'size', 'sound', 'seenRules', 'wins', 'losses', 'draws', 'color1', 'color2', 'starter', 'seenTutorial', 'camp', 'level', 'bestChallenge', 'bestEasy', 'bestHard', 'seenModes'];
+  const KEYS = ['lang', 'mode', 'size', 'sound', 'seenRules', 'wins', 'losses', 'draws', 'color1', 'color2', 'starter', 'seenTutorial', 'camp', 'level', 'bestChallenge', 'bestEasy', 'bestHard', 'bestImpossible', 'seenModes'];
 
   const P = {
     sdk: null,

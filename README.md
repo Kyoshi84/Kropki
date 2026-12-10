@@ -9,7 +9,8 @@ Dwie osoby na zmianę stawiają kropki na skrzyżowaniach linii, próbując otoc
 - włącz **GitHub Pages** (Settings → Pages → Branch: `main`, folder `/`) i graj pod adresem `https://kyoshi84.github.io/Kropki/`.
 
 ## Funkcje
-- 2 graczy na jednym ekranie lub gra z komputerem (łatwy / trudny)
+- 2 graczy na jednym ekranie lub gra z komputerem (łatwy / trudny / niemożliwy)
+- poziom „niemożliwy”: komputer liczy, ilu ruchów brakuje do zamknięcia każdego obszaru (min-cut), zamyka wyloty „worków”, przerywa linie gracza i patrzy o ruch do przodu (limit ok. 0,26 s na ruch)
 - interaktywny samouczek (Menu → Samouczek): strzałka i podpowiedzi krok po kroku, kończy się otoczeniem kropki komputera
 - wybór koloru kropek (6 kolorów) i tego, kto zaczyna (gracz, komputer, losowo)
 - 4 języki: angielski (domyślny), polski, niemiecki, hiszpański — zmiana w menu

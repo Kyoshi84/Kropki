@@ -57,11 +57,12 @@
   let pendingEnd = false;   // partia się kończy (czekamy na animację), nikt już nie gra
   let endReason = '';       // 'goal' | 'moves' | 'full'
   // ---------- rankingi (tryby z komputerem) ----------
-  const RANKED = { ai1: 'vs_easy', ai2: 'vs_hard' };
-  const best = { vs_easy: 0, vs_hard: 0 };   // rekordy gracza (zapis lokalny + w chmurze)
+  const RANKED = { ai1: 'vs_easy', ai2: 'vs_hard', ai3: 'vs_impossible' };
+  const best = { vs_easy: 0, vs_hard: 0, vs_impossible: 0 };   // rekordy gracza (zapis lokalny + w chmurze)
+  const BEST_KEY = { vs_easy: 'bestEasy', vs_hard: 'bestHard', vs_impossible: 'bestImpossible' };
   let undoUsed = false;                      // cofnięcie ruchu wyklucza partię z rankingu
   let rankBoard = 'vs_easy', rankPeriod = 'weekly', rankToken = 0;
-  const MODES = ['campaign', 'challenge', 'ai1', 'ai2', 'pvp'];
+  const MODES = ['campaign', 'challenge', 'ai1', 'ai2', 'ai3', 'pvp'];
 
   const limited = () => !tut && (mode === 'campaign' || mode === 'challenge');
   const cfg = () => (mode === 'campaign' ? LV.LEVELS[level] : mode === 'challenge' ? LV.CHALLENGE : null);
@@ -74,7 +75,7 @@
   }
   function aiLevel() {
     if (mode === 'campaign' || mode === 'challenge') return cfg().ai;
-    return mode === 'ai2' ? 2 : 1;
+    return mode === 'ai3' ? 3 : mode === 'ai2' ? 2 : 1;
   }
   function goalText(short) {
     const c = cfg(), m = moveLimit();
@@ -478,7 +479,7 @@
         title = t('wins', { n: nameOf(w) });
         result = 'win';
         sfx.win();
-        if (mode === 'ai2') PF.happytime(); // rzadkie osiągnięcie: pokonanie trudnego komputera
+        if (mode === 'ai2' || mode === 'ai3') PF.happytime(); // rzadkie osiągnięcie: pokonanie trudnego / niemożliwego komputera
       }
     }
     if (result === 'loss') PF.levelFailed(); else PF.levelCompleted();
@@ -506,7 +507,7 @@
     const isBest = score > best[board];
     if (isBest) {
       best[board] = score;
-      PF.save(board === 'vs_hard' ? { bestHard: score } : { bestEasy: score });
+      PF.save({ [BEST_KEY[board]]: score });
     }
     PF.submitScore(board, score).then((ok) => {
       if (!over) return;
@@ -1037,7 +1038,7 @@
   $('rankBtn').addEventListener('click', () => openRanking());
   $('overRankBtn').addEventListener('click', () => openRanking());
   $('rankClose').addEventListener('click', () => closeDialog('ranking'));
-  $('rankPlay').addEventListener('click', () => setMode(rankBoard === 'vs_hard' ? 'ai2' : 'ai1'));
+  $('rankPlay').addEventListener('click', () => setMode(Object.keys(RANKED).find((m) => RANKED[m] === rankBoard) || 'ai1'));
   document.querySelectorAll('#rankTabs .tab').forEach((b) => b.addEventListener('click', () => { rankBoard = b.dataset.board; loadRanking(); }));
   document.querySelectorAll('#rankPeriods .tab').forEach((b) => b.addEventListener('click', () => { rankPeriod = b.dataset.period; loadRanking(); }));
   $('rankLogin').addEventListener('click', () => {
@@ -1090,7 +1091,7 @@
     $('lang').value = I.lang;
     camp = String(saved.camp || '').split(',').map((v) => Math.max(0, Math.min(3, +v || 0)));
     bestChallenge = +saved.bestChallenge || 0;
-    best.vs_easy = +saved.bestEasy || 0; best.vs_hard = +saved.bestHard || 0;
+    Object.keys(best).forEach((b) => { best[b] = +saved[BEST_KEY[b]] || 0; });
     level = Math.min(Math.max(0, +saved.level || 0), unlockedLevel());
     // domyślnie kampania: krótkie poziomy z jasnym celem
     const m = store.get('mode'); if (m && $('mode').querySelector(`option[value="${m}"]`)) $('mode').value = m; else $('mode').value = 'campaign';

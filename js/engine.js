@@ -207,7 +207,7 @@
     return out;
   }
 
-  function aiMove(s, P, level) {
+  function aiMoveBase(s, P, level) {
     const O = 3 - P, { W, H } = s;
     let cands = candidates(s, 2, null);
     if (cands.length === 0) {
@@ -262,7 +262,228 @@
     return scored[0].c;
   }
 
-  const api = { createState, cloneState, isLegal, hasLegalMove, score, applyMove, aiMove };
+  // ---------- Poziom „niemożliwy” (level 3) ----------
+  // Komputer liczy dla każdej grupy kropek, ile ruchów brakuje przeciwnikowi do jej otoczenia
+  // (minimalny przekrój w grafie wolnych pól — max-flow z rozdzielaniem wierzchołków).
+  // Dzięki temu widzi „worki” budowane długimi liniami (np. wzdłuż brzegu) i zamyka ich wyloty
+  // swoimi kropkami, zanim przeciwnik je domknie. Dodatkowo blokuje przedłużenia linii przeciwnika.
+  const INF = 1000;
+
+  // Sieć przepływowa: atakujący A chce otoczyć kropki ofiary. Pole wolne kosztuje 1 ruch,
+  // mur A jest nieprzechodni, kropki ofiary / zajęte terytoria – nie da się ich zablokować.
+  let netBuf = null; // bufory współdzielone między wywołaniami (bez alokacji przy każdej ocenie)
+  function buildNet(s, A) {
+    const { W, H } = s, N = W * H;
+    if (!netBuf || netBuf.N !== N) {
+      const maxE = N * 14, M = 2 * N + 1;
+      netBuf = { N, kind: new Int8Array(N), head: new Int32Array(M), nxt: new Int32Array(maxE), to: new Int32Array(maxE),
+        cap0: new Int32Array(maxE), cap: new Int32Array(maxE), prev: new Int32Array(M), seen: new Int32Array(M),
+        q: new Int32Array(M), stamp: 0, gid: new Int32Array(N) };
+    }
+    const net = netBuf;
+    const { kind, head, nxt, to, cap0 } = net;
+    for (let i = 0; i < N; i++) {
+      if (s.owner[i] === A && s.cap[i] === 0) kind[i] = 0;
+      else kind[i] = isLegal(s, i) ? 1 : 2;
+    }
+    head.fill(-1);
+    let e = 0;
+    const add = (u, v, c) => {
+      to[e] = v; cap0[e] = c; nxt[e] = head[u]; head[u] = e++;
+      to[e] = u; cap0[e] = 0; nxt[e] = head[v]; head[v] = e++;
+    };
+    const SINK = 2 * N;
+    for (let i = 0; i < N; i++) {
+      if (kind[i] === 0) continue;
+      const x = i % W, y = (i / W) | 0;
+      add(i, N + i, kind[i] === 1 ? 1 : INF);
+      if (x > 0 && kind[i - 1]) add(N + i, i - 1, INF);
+      if (x < W - 1 && kind[i + 1]) add(N + i, i + 1, INF);
+      if (y > 0 && kind[i - W]) add(N + i, i - W, INF);
+      if (y < H - 1 && kind[i + W]) add(N + i, i + W, INF);
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) add(N + i, SINK, INF);
+    }
+    net.s = s; net.A = A; net.E = e; net.SINK = SINK;
+    return net;
+  }
+
+  // Grupy ofiary: spójne (4 kierunki) obszary pól „nieprzecinalnych” z co najmniej jedną aktywną kropką ofiary.
+  function victimGroups(net) {
+    const { s, N, kind } = net, V = 3 - net.A, W = s.W, H = s.H;
+    const gid = net.gid.fill(-1), groups = [];
+    for (let st = 0; st < N; st++) {
+      if (kind[st] !== 2 || gid[st] !== -1) continue;
+      const cells = [st]; gid[st] = groups.length;
+      let dots = 0;
+      for (let k = 0; k < cells.length; k++) {
+        const i = cells[k], x = i % W, y = (i / W) | 0;
+        if (s.owner[i] === V && s.cap[i] === 0) dots++;
+        const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
+        for (const j of nb) if (j >= 0 && kind[j] === 2 && gid[j] === -1) { gid[j] = groups.length; cells.push(j); }
+      }
+      if (dots > 0) groups.push({ cells, dots });
+      else for (const i of cells) gid[i] = -2;
+    }
+    return { gid, groups };
+  }
+
+  // Minimalna liczba ruchów atakującego potrzebna do otoczenia grupy (obcięta do limit+1),
+  // ile kropek ofiary leży w najmniejszym takim worku i które pola go domykają.
+  function groupCut(net, cells, limit) {
+    const { N, head, nxt, to, cap, cap0, SINK, prev, seen, q, s } = net, V = 3 - net.A;
+    cap.set(cap0.subarray(0, net.E));
+    let flow = 0;
+    const bfs = () => {
+      const tag = ++net.stamp;
+      let h = 0, t = 0;
+      for (const i of cells) { seen[N + i] = tag; seen[i] = tag; prev[N + i] = -1; q[t++] = N + i; }
+      while (h < t) {
+        const u = q[h++];
+        for (let e = head[u]; e !== -1; e = nxt[e]) {
+          if (cap[e] <= 0) continue;
+          const v = to[e];
+          if (seen[v] === tag) continue;
+          seen[v] = tag; prev[v] = e;
+          if (v === SINK) return true;
+          q[t++] = v;
+        }
+      }
+      return false;
+    };
+    while (flow <= limit && bfs()) {
+      let v = SINK;
+      while (prev[v] !== -1) { const e = prev[v]; cap[e] -= 1; cap[e ^ 1] += 1; v = to[e ^ 1]; }
+      flow++;
+    }
+    if (flow > limit) return { cut: flow, dots: 0, gap: [] };
+    const tag = net.stamp; // ostatni BFS nie doszedł do ujścia → seen = strona źródła
+    let dots = 0; const gap = [];
+    for (let i = 0; i < N; i++) {
+      if (seen[i] !== tag) continue;
+      if (s.owner[i] === V && s.cap[i] === 0) dots++;
+      if (net.kind[i] === 1 && seen[N + i] !== tag) gap.push(i);
+    }
+    return { cut: flow, dots, gap };
+  }
+
+  // Zagrożenia wszystkich grup ofiary (A – atakujący). only: zbiór pól – licz tylko grupy, które go dotykają.
+  function threats(s, A, limit, only) {
+    const net = buildNet(s, A);
+    const { groups } = victimGroups(net);
+    const out = [];
+    for (const g of groups) {
+      if (only && !g.cells.some((i) => only.has(i))) continue;
+      const r = groupCut(net, g.cells, limit);
+      if (r.cut <= limit) out.push({ cells: g.cells, cut: r.cut, dots: Math.max(r.dots, g.dots), gap: r.gap });
+    }
+    return out;
+  }
+
+  const DEF_W = [0, 95, 34, 10, 3];   // kara za własną grupę, którą przeciwnik zamknie w 1..4 ruchach
+  const ATT_W = [0, 40, 9, 2.5];      // premia za grupę przeciwnika zamykaną w 1..3 ruchach
+
+  // Najdłuższa linia przeciwnika przechodząca przez pole c (4 osie), np. ciąg kropek wzdłuż brzegu.
+  function lineBlock(s, c, O) {
+    const { W, H } = s, x = c % W, y = (c / W) | 0;
+    let bonus = 0;
+    const run = (dx, dy) => {
+      let n = 0, X = x + dx, Y = y + dy;
+      while (X >= 0 && Y >= 0 && X < W && Y < H && s.owner[Y * W + X] === O && s.cap[Y * W + X] === 0) { n++; X += dx; Y += dy; }
+      return n;
+    };
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+      const a = run(dx, dy), b = run(-dx, -dy), L = a + b;
+      if (L >= 2) bonus += 2.5 * L + (a && b ? 4 : 0); // przerwanie linii w środku jest jeszcze cenniejsze
+    }
+    return Math.min(bonus, 30);
+  }
+
+  // Ocena pozycji z punktu widzenia P (po ruchu przeciwnika, P ma ruch).
+  function evalPos(s, P) {
+    const O = 3 - P;
+    let v = (score(s, P) - score(s, O)) * 100;
+    for (const t of threats(s, O, 4, null)) v -= DEF_W[t.cut] * t.dots;
+    for (const t of threats(s, P, 3, null)) v += ATT_W[t.cut] * t.dots;
+    return v;
+  }
+
+  // Szybka ocena ruchu c gracza P (bez przepływów).
+  function quickScore(s, c, P, gapCells) {
+    const O = 3 - P, { W, H } = s;
+    let sc = 0;
+    const a = cloneState(s);
+    const r = applyMove(a, c, P, false);
+    sc += r.gained * 100 - r.lost * 120;
+    if (a.cap[c] !== 0) sc -= 200;
+    const b = cloneState(s);
+    sc += applyMove(b, c, O, false).gained * 95;
+    sc += lineBlock(s, c, O);
+    const x = c % W, y = (c / W) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const X = x + dx, Y = y + dy;
+      if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+      const k = Y * W + X;
+      if (s.cap[k]) continue;
+      if (s.owner[k] === O) sc += (dx && dy) ? 2 : 3;
+      if (s.owner[k] === P) sc += (dx && dy) ? 1.5 : 1;
+    }
+    if (gapCells && gapCells.has(c)) sc += 8;
+    return { c, sc, a };
+  }
+
+  function gapsOf(list, maxCut) {
+    const g = new Set();
+    for (const t of list) if (t.cut <= maxCut) t.gap.forEach((i) => g.add(i));
+    return g;
+  }
+
+  function aiMoveImpossible(s, P) {
+    const O = 3 - P;
+    const cands = candidates(s, 2, null);
+    if (cands.length === 0) return aiMoveBase(s, P, 2);
+
+    // pola domykające worki (nasze i przeciwnika) – tam zwykle toczy się walka
+    const gapCells = gapsOf(threats(s, O, 4, null), 4);
+    gapsOf(threats(s, P, 3, null), 3).forEach((i) => gapCells.add(i));
+
+    const pre = cands.map((c) => quickScore(s, c, P, gapCells));
+    pre.sort((p, q) => q.sc - p.sc);
+    const pick = pre.slice(0, 12);
+    for (const it of pre.slice(12)) if (gapCells.has(it.c) && pick.length < 22) pick.push(it);
+
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const t0 = now(), BUDGET = 260; // ms – na słabszych telefonach komputer myśli płycej, ale nie zamraża gry
+    const done = [];
+    for (const it of pick) {
+      if (done.length >= 3 && now() - t0 > BUDGET) break;
+      done.push(it);
+      const a = it.a;
+      if (!hasLegalMove(a)) { it.val = (score(a, P) - score(a, O)) * 100; continue; }
+      // najgroźniejsze odpowiedzi przeciwnika: domykanie naszych worków + jego najlepsze proste ruchy
+      const myT = threats(a, O, 3, null);
+      const replies = new Set(gapsOf(myT, 3));
+      const oc = candidates(a, 2, null).map((c) => quickScore(a, c, O, replies));
+      oc.sort((p, q) => q.sc - p.sc);
+      for (const r of oc.slice(0, 7)) replies.add(r.c);
+      let worst = Infinity;
+      for (const c of replies) {
+        if (!isLegal(a, c)) continue;
+        const b = cloneState(a);
+        applyMove(b, c, O, false);
+        const v = evalPos(b, P);
+        if (v < worst) worst = v;
+      }
+      if (worst === Infinity) worst = evalPos(a, P);
+      it.val = worst + it.sc * 0.15 + Math.random() * 0.5;
+    }
+    done.sort((p, q) => q.val - p.val);
+    return done[0].c;
+  }
+
+  function aiMove(s, P, level) { return level >= 3 ? aiMoveImpossible(s, P) : aiMoveBase(s, P, level); }
+
+  const api ={ createState, cloneState, isLegal, hasLegalMove, score, applyMove, aiMove };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KropkiEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
